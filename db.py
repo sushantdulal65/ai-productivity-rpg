@@ -1,0 +1,59 @@
+import sqlite3
+from datetime import date
+from analyzer import DAILY_CAP
+
+DB = "rpg.db"
+
+RANKS = [   # (name, XP needed)
+    ("Bronze", 0), ("Silver", 500), ("Gold", 1500),
+    ("Platinum", 3500), ("Diamond", 7000), ("Heroic", 12000),
+]
+
+MODES = {  # mode: rank needed
+    "Solo": "Bronze", "Clash": "Silver", "Boss Battle": "Gold",
+}
+
+def init_db():
+    with sqlite3.connect(DB) as con:
+        con.execute("""CREATE TABLE IF NOT EXISTS logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            day TEXT, raw_text TEXT, xp INTEGER, suspicious INTEGER)""")
+
+def xp_today():
+    with sqlite3.connect(DB) as con:
+        row = con.execute("SELECT COALESCE(SUM(xp),0) FROM logs WHERE day=?",
+                          (str(date.today()),)).fetchone()
+    return row[0]
+
+def save_log(raw_text, xp, suspicious):
+    """Applies the daily cap across all logs from today. Returns XP actually awarded."""
+    awarded = max(0, min(xp, DAILY_CAP - xp_today()))
+    with sqlite3.connect(DB) as con:
+        con.execute("INSERT INTO logs (day, raw_text, xp, suspicious) VALUES (?,?,?,?)",
+                    (str(date.today()), raw_text, awarded, int(suspicious)))
+    return awarded
+
+def total_xp():
+    with sqlite3.connect(DB) as con:
+        return con.execute("SELECT COALESCE(SUM(xp),0) FROM logs").fetchone()[0]
+
+def history():
+    """Daily XP totals, oldest first."""
+    with sqlite3.connect(DB) as con:
+        return con.execute(
+            "SELECT day, SUM(xp) FROM logs GROUP BY day ORDER BY day").fetchall()
+
+def get_rank(xp):
+    """Returns (current_rank, next_rank, xp_needed_for_next)."""
+    current = RANKS[0][0]
+    for i, (name, need) in enumerate(RANKS):
+        if xp >= need:
+            current = name
+            nxt = RANKS[i + 1] if i + 1 < len(RANKS) else None
+    return (current, nxt[0], nxt[1]) if nxt else (current, None, None)
+
+def unlocked_modes(xp):
+    rank_names = [r[0] for r in RANKS]
+    current = get_rank(xp)[0]
+    return [m for m, need in MODES.items()
+            if rank_names.index(current) >= rank_names.index(need)]

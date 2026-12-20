@@ -1,0 +1,93 @@
+import streamlit as st
+import pandas as pd
+from analyzer import analyze, calculate_xp
+import db
+import ai_features as ai
+from datetime import date
+
+db.init_db()
+st.set_page_config(page_title="LevelUp AI", page_icon="🎮")
+st.title("🎮 LevelUp AI")
+
+# ---- Log your day ----
+text = st.text_area("What did you do today?",
+                    placeholder="studied algorithms 2 hrs, gym 1 hr, scrolled reels 30 min")
+
+if st.button("Analyze my day", type="primary"):
+    if not text.strip():
+        st.warning("Write something first.")
+    else:
+        try:
+            with st.spinner("AI is judging your day..."):
+                result = analyze(text)
+            xp, suspicious = calculate_xp(result)
+            awarded = db.save_log(text, xp, suspicious)
+
+            st.dataframe(pd.DataFrame([a.model_dump() for a in result.activities]),
+                         use_container_width=True)
+            if suspicious:
+                st.error("That log looks unrealistic, so you only get 20 XP.")
+            elif awarded < xp:
+                st.warning(f"Daily cap reached. You earned {awarded} XP (of {xp}).")
+            else:
+                st.success(f"+{awarded} XP")
+            summary = ", ".join(f"{a.activity} ({a.minutes} min, {a.category})" for a in result.activities)
+            st.info("🧠 Coach: " + ai.coach_message(summary, awarded, db.get_rank(db.total_xp())[0]))
+        except Exception as e:
+            st.error(f"Something went wrong: {e}")
+
+st.divider()
+
+# ---- Rank and progress ----
+total = db.total_xp()
+rank, next_rank, needed = db.get_rank(total)
+floor = dict(db.RANKS)[rank]
+
+col1, col2 = st.columns(2)
+col1.metric("Rank", rank)
+col2.metric("Total XP", total)
+
+if next_rank:
+    progress = (total - floor) / (needed - floor)
+    st.progress(min(progress, 1.0))
+    st.caption(f"{needed - total} XP to {next_rank}")
+else:
+    st.caption("Max rank reached!")
+
+# ---- Daily quests (generated once per day, cached to save API calls) ----
+today = str(date.today())
+recent = [x[1] for x in db.history()][-7:]
+
+st.subheader("Daily quests")
+if st.session_state.get("quest_day") != today:
+    st.session_state["quests"] = ai.generate_quests(rank, recent)
+    st.session_state["quest_day"] = today
+for q in st.session_state["quests"]:
+    st.checkbox(q)
+
+# ---- Modes ----
+st.subheader("Modes")
+unlocked = db.unlocked_modes(total)
+for mode, need in db.MODES.items():
+    if mode not in unlocked:
+        st.info(f"🔒 {mode} (unlocks at {need})")
+        continue
+    st.success(f"✅ {mode}")
+    if mode == "Clash":
+        if st.session_state.get("rival_day") != today:
+            st.session_state["rival"] = ai.rival_score(recent)
+            st.session_state["rival_day"] = today
+        mine, rival = db.xp_today(), st.session_state["rival"]
+        st.write(f"You: **{mine} XP** vs Rival: **{rival} XP**")
+        st.write("🏆 You're winning!" if mine >= rival else "⚔️ Rival is ahead, log more work!")
+    if mode == "Boss Battle":
+        if "boss" not in st.session_state:
+            st.session_state["boss"] = ai.generate_boss(rank)
+        st.write(st.session_state["boss"])
+
+# ---- History ----
+rows = db.history()
+if rows:
+    st.subheader("XP per day")
+    df = pd.DataFrame(rows, columns=["day", "xp"]).set_index("day")
+    st.bar_chart(df)
