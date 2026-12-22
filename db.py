@@ -18,6 +18,9 @@ def init_db():
         con.execute("""CREATE TABLE IF NOT EXISTS logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             day TEXT, raw_text TEXT, xp INTEGER, suspicious INTEGER)""")
+        con.execute("""CREATE TABLE IF NOT EXISTS quests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            day TEXT, text TEXT, done INTEGER DEFAULT 0)""")
 
 def xp_today():
     with sqlite3.connect(DB) as con:
