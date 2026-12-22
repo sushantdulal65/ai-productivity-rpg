@@ -57,13 +57,13 @@ WASTE_PENALTY_PER_MIN = 0.1  # fixed, difficulty doesn't matter
 MAX_SINGLE_ACTIVITY = 600    # 10 hours
 MAX_TOTAL_MINUTES = 960      # 16 hours
 DAILY_CAP = 600
+DAILY_FLOOR = -200
 
 def calculate_xp(day: DayLog):
-    """Returns (xp, suspicious)."""
+    """Returns (xp, suspicious). XP can be negative."""
     total_minutes = sum(a.minutes for a in day.activities)
-    if total_minutes > MAX_TOTAL_MINUTES or any(a.minutes > MAX_SINGLE_ACTIVITY for a in day.activities):
-        return 20, True   # implausible log: tiny reward
-
+    suspicious = (total_minutes > MAX_TOTAL_MINUTES
+                  or any(a.minutes > MAX_SINGLE_ACTIVITY for a in day.activities))
     xp = 0.0
     deep_used = 0
     for a in day.activities:
@@ -77,7 +77,11 @@ def calculate_xp(day: DayLog):
             xp += a.minutes * SHALLOW_RATE * diff
         else:
             xp -= a.minutes * WASTE_PENALTY_PER_MIN
-    return int(max(0, min(xp, DAILY_CAP))), False
+
+    xp = max(DAILY_FLOOR, min(xp, DAILY_CAP))
+    if suspicious:
+        xp = min(xp, 20)
+    return int(xp), suspicious
 
 if __name__ == "__main__":
     test = "coded for 20 hours"

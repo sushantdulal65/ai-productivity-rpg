@@ -1,6 +1,6 @@
 import sqlite3
 from datetime import date
-from analyzer import DAILY_CAP
+from analyzer import DAILY_CAP, DAILY_FLOOR
 
 DB = "rpg.db"
 
@@ -27,7 +27,10 @@ def xp_today():
 
 def save_log(raw_text, xp, suspicious):
     """Applies the daily cap across all logs from today. Returns XP actually awarded."""
-    awarded = max(0, min(xp, DAILY_CAP - xp_today()))
+    if xp > 0:
+        awarded = max(0, min(xp, DAILY_CAP - xp_today()))
+    else:
+        awarded = max(xp, DAILY_FLOOR - xp_today(), -total_xp())
     with sqlite3.connect(DB) as con:
         con.execute("INSERT INTO logs (day, raw_text, xp, suspicious) VALUES (?,?,?,?)",
                     (str(date.today()), raw_text, awarded, int(suspicious)))

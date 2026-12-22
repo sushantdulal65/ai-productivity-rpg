@@ -26,7 +26,9 @@ if st.button("Analyze my day", type="primary"):
             st.dataframe(pd.DataFrame([a.model_dump() for a in result.activities]),
                          use_container_width=True)
             if suspicious:
-                st.error("That log looks unrealistic, so you only get 20 XP.")
+                st.error(f"That log looks unrealistic, so positive XP is capped at 20. You got {awarded} XP.")
+            elif awarded < 0:
+                st.error(f"{awarded} XP. Too much wasted time today.")
             elif awarded < xp:
                 st.warning(f"Daily cap reached. You earned {awarded} XP (of {xp}).")
             else:
