@@ -56,16 +56,46 @@ if next_rank:
 else:
     st.caption("Max rank reached!")
 
-# ---- Daily quests (generated once per day, cached to save API calls) ----
+# ---- Daily quests ----
 today = str(date.today())
 recent = [x[1] for x in db.history()][-7:]
 
-st.subheader("Daily quests")
-if st.session_state.get("quest_day") != today:
-    st.session_state["quests"] = ai.generate_quests(rank, recent)
-    st.session_state["quest_day"] = today
-for q in st.session_state["quests"]:
-    st.checkbox(q)
+
+def finish_quest(qid, qtext):
+    note = st.session_state.get(f"note{qid}", "").strip()
+    if len(note) < 10:
+        st.session_state[f"msg{qid}"] = ("warning", "Describe what you did in a sentence or more.")
+        return
+    ok, reason = ai.verify_quest(qtext, note)
+    if ok:
+        gained = db.complete_quest(qid)
+        st.session_state[f"msg{qid}"] = ("success", f"Quest complete! +{gained} XP")
+    else:
+        st.session_state[f"msg{qid}"] = ("error", f"Not accepted: {reason}")
+
+
+st.subheader("🎯 Daily quests")
+if not db.get_quests(today):
+    db.add_quests(today, ai.generate_quests(rank, recent))
+
+quests = db.get_quests(today)
+done_count = sum(1 for _, _, d in quests if d)
+st.progress(done_count / len(quests) if quests else 0)
+st.caption(f"{done_count}/{len(quests)} complete · {db.QUEST_XP} XP each · "
+           f"+{db.QUEST_BONUS_XP} bonus for finishing all")
+
+for qid, qtext, done in quests:
+    with st.container(border=True):
+        if done:
+            st.write(f"✅ ~~{qtext}~~")
+        else:
+            st.write(f"⬜ **{qtext}**")
+            st.text_input("What did you do?", key=f"note{qid}",
+                          placeholder="e.g. Studied graph algorithms for 90 minutes, phone off")
+            st.button("Submit", key=f"q{qid}", on_click=finish_quest, args=(qid, qtext))
+        msg = st.session_state.pop(f"msg{qid}", None)
+        if msg:
+            getattr(st, msg[0])(msg[1])
 
 # ---- Modes ----
 st.subheader("Modes")

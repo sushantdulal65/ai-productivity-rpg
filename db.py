@@ -3,6 +3,7 @@ from datetime import date
 from analyzer import DAILY_CAP, DAILY_FLOOR
 
 DB = "rpg.db"
+QUEST_BONUS_XP = 40
 
 RANKS = [   # (name, XP needed)
     ("Bronze", 0), ("Silver", 500), ("Gold", 1500),
@@ -39,6 +40,19 @@ def save_log(raw_text, xp, suspicious):
                     (str(date.today()), raw_text, awarded, int(suspicious)))
     return awarded
 
+def complete_quest(quest_id):
+    with sqlite3.connect(DB) as con:
+        row = con.execute("SELECT text, done, day FROM quests WHERE id=?", (quest_id,)).fetchone()
+        if not row or row[1]:
+            return 0              # missing or already completed, no double rewards
+        con.execute("UPDATE quests SET done=1 WHERE id=?", (quest_id,))
+        remaining = con.execute("SELECT COUNT(*) FROM quests WHERE day=? AND done=0",
+                                (row[2],)).fetchone()[0]
+    awarded = save_log(f"Quest: {row[0]}", QUEST_XP, False)
+    if remaining == 0:
+        awarded += save_log("Quest bonus: all quests done", QUEST_BONUS_XP, False)
+    return awarded
+
 def total_xp():
     with sqlite3.connect(DB) as con:
         return con.execute("SELECT COALESCE(SUM(xp),0) FROM logs").fetchone()[0]
@@ -63,3 +77,31 @@ def unlocked_modes(xp):
     current = get_rank(xp)[0]
     return [m for m, need in MODES.items()
             if rank_names.index(current) >= rank_names.index(need)]
+
+QUEST_XP = 30
+QUEST_BONUS_XP = 40
+
+
+def get_quests(day):
+    with sqlite3.connect(DB) as con:
+        return con.execute("SELECT id, text, done FROM quests WHERE day=?", (day,)).fetchall()
+
+
+def add_quests(day, texts):
+    with sqlite3.connect(DB) as con:
+        con.executemany("INSERT INTO quests (day, text) VALUES (?,?)",
+                        [(day, t) for t in texts])
+
+
+def complete_quest(quest_id):
+    with sqlite3.connect(DB) as con:
+        row = con.execute("SELECT text, done, day FROM quests WHERE id=?", (quest_id,)).fetchone()
+        if not row or row[1]:
+            return 0
+        con.execute("UPDATE quests SET done=1 WHERE id=?", (quest_id,))
+        remaining = con.execute("SELECT COUNT(*) FROM quests WHERE day=? AND done=0",
+                                (row[2],)).fetchone()[0]
+    awarded = save_log(f"Quest: {row[0]}", QUEST_XP, False)
+    if remaining == 0:
+        awarded += save_log("Quest bonus: all quests done", QUEST_BONUS_XP, False)
+    return awarded

@@ -92,6 +92,7 @@ def calculate_xp(day: DayLog):
             xp -= a.minutes * WASTE_PENALTY_PER_MIN
         # trivial earns nothing
 
+
     xp = max(DAILY_FLOOR, min(xp, DAILY_CAP))
     if suspicious:
         xp = min(xp, 20)   # unrealistic logs earn at most 20, penalties still apply
